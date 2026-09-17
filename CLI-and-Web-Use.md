@@ -67,15 +67,28 @@ python3 webserver.py --host 0.0.0.0   # reachable from other devices on the LAN
 Running it opens a window automatically — no copying a URL into a
 browser by hand. If the optional `pywebview` package is installed
 (`pip install pywebview`, or `pip install -r requirements-optional.txt`),
-that window is a native, chrome-less one — the same launch experience
-as the sibling
+that's a normal native app window — resizable, with its own
+minimize/maximize/close buttons — just not a full browser tab (no
+address bar, no tabs), the same idea as the sibling
 [qlc-plus-swiss-knife-tool-script](https://github.com/giopas/qlc-plus-swiss-knife-tool-script)
-project. Without it, `webserver.py` falls straight back to opening
-your default browser tab; either way it's the same page underneath.
+project's window. A frameless (no-titlebar) version was tried first and
+reverted: testing found it loses native resize-by-edge and maximize on
+macOS, with nothing `pywebview` exposes to reliably bring either back —
+a titlebar's own controls turned out to be the right fix, not more
+code. Without `pywebview`, `webserver.py` falls straight back to
+opening your default browser tab and prints the install command so you
+know the option exists; either way it's the same page underneath.
 `--browser` forces the browser-tab path even with `pywebview`
 installed; `--no-open` skips opening anything (useful when you're only
 serving other devices on the network and don't want a window on the
 host machine too).
+
+The front end also has a **"⏻ Save & Close"** button (top right) as a
+convenience alongside the window's own close button — it saves the
+song currently open, then calls `POST /api/quit`, which destroys the
+native window (or, in a browser tab, stops the server via
+`socketserver`'s own thread-safe `shutdown()` — not a self-sent signal,
+which turned out not to be reliable in every environment).
 
 Open the printed URL. The front end (`web/index.html` / `app.js` /
 `style.css`) gives you:
@@ -91,7 +104,9 @@ Open the printed URL. The front end (`web/index.html` / `app.js` /
 - a "Start here" panel (New song / Open example) when nothing's open
   yet;
 - a live Preview pane showing the full TXT export as it will look;
-- TXT and PDF export (downloads via the browser).
+- TXT and PDF export (downloads via the browser);
+- a "⏻ Save & Close" button that saves the open song and shuts the app
+  down cleanly — a convenience alongside the window's own close button.
 
 **Not yet in the browser** (desktop-only for now — see the
 [[Architecture]] page and `ROADMAP.md`): editing a `render:"tab"` /
@@ -118,6 +133,7 @@ handler — that file is the source of truth. Summary:
 | `POST` | `/api/render` | render an in-memory (possibly unsaved) doc to TXT lines — body `{doc, instruments?}` |
 | `GET` | `/api/songs/<name>/export.txt` \| `.pdf` | export a *saved* song (PDF takes `?orient=portrait\|landscape`) |
 | `POST` | `/api/export.txt` \| `/api/export.pdf` | export an in-editor doc that may not be saved yet — body `{doc}` (PDF also takes `orient`) |
+| `POST` | `/api/quit` | save nothing itself (the front end's Save & Close button saves first) — shuts the app down: destroys the native window in webview mode, otherwise stops the HTTP server |
 
 All bodies and responses are JSON except the two export routes, which
 return the file bytes directly with a `Content-Disposition` header.
