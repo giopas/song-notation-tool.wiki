@@ -57,10 +57,25 @@ A thin `http.server`-based local web server, standard library only —
 same "zero external dependencies" rule as the rest of the project.
 
 ```bash
-python3 webserver.py                  # serves ./songs on http://localhost:8420
+python3 webserver.py                  # opens a window automatically
 python3 webserver.py --dir mysongs --port 9000
+python3 webserver.py --browser        # force a normal browser tab
+python3 webserver.py --no-open        # just start the server
 python3 webserver.py --host 0.0.0.0   # reachable from other devices on the LAN
 ```
+
+Running it opens a window automatically — no copying a URL into a
+browser by hand. If the optional `pywebview` package is installed
+(`pip install pywebview`, or `pip install -r requirements-optional.txt`),
+that window is a native, chrome-less one — the same launch experience
+as the sibling
+[qlc-plus-swiss-knife-tool-script](https://github.com/giopas/qlc-plus-swiss-knife-tool-script)
+project. Without it, `webserver.py` falls straight back to opening
+your default browser tab; either way it's the same page underneath.
+`--browser` forces the browser-tab path even with `pywebview`
+installed; `--no-open` skips opening anything (useful when you're only
+serving other devices on the network and don't want a window on the
+host machine too).
 
 Open the printed URL. The front end (`web/index.html` / `app.js` /
 `style.css`) gives you:
