@@ -1,0 +1,115 @@
+# CLI and Web Use
+
+Since v0.18, the notation engine (`model.py` / `grammar.py` / `render.py`
+/ `transpose.py` / `songmap.py` / `export.py`) has no Tkinter dependency,
+so it can be driven from a script, a CI job, or a browser — not just the
+desktop window. All three front ends read and write the same `.sng`
+(plain JSON) files.
+
+## Headless CLI — `cli.py`
+
+No window, no Tkinter import at all.
+
+### `convert` — one file
+
+```bash
+python3 cli.py convert -i song.sng -e pdf
+python3 cli.py convert -i song.sng -e pdf -o out.pdf --orient landscape
+python3 cli.py convert -i song.sng -e txt --instrument "Bass (4-string)"
+```
+
+| Flag | Meaning |
+|---|---|
+| `-i, --input` | path to a `.sng` file (required) |
+| `-e, --export` | `txt` or `pdf` (default `pdf`) |
+| `-o, --output` | output path (default: `<Artist> - <Title>.<ext>` in the current directory) |
+| `--instrument` | only include this instrument's sections; repeat the flag for more than one (default: all) |
+| `--orient` | `portrait` (default) or `landscape` — PDF only |
+
+### `batch` — a whole folder
+
+```bash
+python3 cli.py batch -i songs/ -e pdf
+python3 cli.py batch -i songs/ -e txt --out-dir exports/
+```
+
+Regenerates every `*.sng` in `--input-dir`. Writes alongside each `.sng`
+unless `--out-dir` is given (created if it doesn't exist). Reports each
+file's outcome and exits non-zero if any failed — safe to use in a CI
+job or a pre-gig script.
+
+### `lint` — sanity-check without the GUI
+
+```bash
+python3 cli.py lint -i song.sng
+```
+
+Parses every section's chart line and reports errors (or confirms they
+all parse cleanly), including a re-parse round-trip check — useful for
+a `.sng` file that's been hand-edited or produced by another tool.
+
+Run `python3 cli.py --help` (and `... <command> --help`) for the
+authoritative, always-up-to-date option list.
+
+## Browser — `webserver.py`
+
+A thin `http.server`-based local web server, standard library only —
+same "zero external dependencies" rule as the rest of the project.
+
+```bash
+python3 webserver.py                  # serves ./songs on http://localhost:8420
+python3 webserver.py --dir mysongs --port 9000
+python3 webserver.py --host 0.0.0.0   # reachable from other devices on the LAN
+```
+
+Open the printed URL. The front end (`web/index.html` / `app.js` /
+`style.css`) gives you:
+
+- a song list (every `.sng` in the served directory);
+- a meta form (title, artist, key, time, BPM);
+- a chart-line editor per section — the same grammar as the desktop
+  app's editor bar, with live parsing: type, and the fret/symbol
+  preview re-renders; a parse error shows inline without clearing the
+  field or the last valid render;
+- add / reorder / duplicate-as-reference / delete sections;
+- a collapsible "how this works" help strip;
+- a "Start here" panel (New song / Open example) when nothing's open
+  yet;
+- a live Preview pane showing the full TXT export as it will look;
+- TXT and PDF export (downloads via the browser).
+
+**Not yet in the browser** (desktop-only for now — see the
+[[Architecture]] page and `ROADMAP.md`): editing a `render:"tab"` /
+`"both"` section's measure grid, and managing the riff library
+(create/rename/delete a riff, Promote-to-riff, Duplicate-as-reference
+of a *riff* rather than a section). A tab-grid section still displays;
+it just isn't editable from the browser yet.
+
+### API reference
+
+Every route lives in `webserver.py`, documented inline next to its
+handler — that file is the source of truth. Summary:
+
+| Method | Route | Does |
+|---|---|---|
+| `GET` | `/api/meta` | app version, section types, render modes, instrument→strings map |
+| `GET` | `/api/songs` | list `.sng` files in the served directory |
+| `GET` | `/api/songs/<name>` | load one song (migrated to the current schema), sections annotated with a transient `chart_line` |
+| `PUT` | `/api/songs/<name>` | save a doc (creates the file if it doesn't exist) |
+| `DELETE` | `/api/songs/<name>` | delete a `.sng` file |
+| `POST` | `/api/songs` | create a new song — body `{name?, title, artist, key, time, bpm}` |
+| `POST` | `/api/songs/example` | create/open the built-in example song |
+| `POST` | `/api/parse` | parse one chart line — body `{line}` → items, unparsed line, rendered fret/symbol rows, or `{ok: false, error}` |
+| `POST` | `/api/render` | render an in-memory (possibly unsaved) doc to TXT lines — body `{doc, instruments?}` |
+| `GET` | `/api/songs/<name>/export.txt` \| `.pdf` | export a *saved* song (PDF takes `?orient=portrait\|landscape`) |
+| `POST` | `/api/export.txt` \| `/api/export.pdf` | export an in-editor doc that may not be saved yet — body `{doc}` (PDF also takes `orient`) |
+
+All bodies and responses are JSON except the two export routes, which
+return the file bytes directly with a `Content-Disposition` header.
+
+### A note on exposing it beyond `localhost`
+
+`--host 0.0.0.0` has no authentication — fine on a trusted home network
+(e.g. pulling the editor up on a phone at rehearsal), but don't put it
+on the open internet as-is. See `ROADMAP.md` for a planned lightweight
+token.
