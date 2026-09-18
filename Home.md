@@ -12,7 +12,11 @@ twice. Runs as a **desktop app**, a **browser front end**, or a
   and the `webserver.py` browser front end: full command and API
   reference, beyond what's in the README.
 - **[[Chart Line Syntax]]** — the compact grammar typed into a section's
-  chart line: symbols, frets, repeats, groups, riffs, references, marks.
+  chart line: symbols, frets, repeats, groups, riffs, references, marks,
+  and the free-text escape hatch.
+- **[[Printing and Layout]]** — how a chart comes out on paper: section
+  layout, colour vs black & white, fit-to-page scaling, printing through
+  the OS, and where your songs and exports are kept.
 - **[[Architecture]]** — how the pure engine (`model` / `grammar` /
   `render` / `transpose` / `songmap` / `export`) relates to the three
   front ends (`song_writer.py`, `cli.py`, `webserver.py`), and where to

@@ -67,53 +67,81 @@ python3 webserver.py --host 0.0.0.0   # reachable from other devices on the LAN
 Running it opens a window automatically — no copying a URL into a
 browser by hand. If the optional `pywebview` package is installed
 (`pip install pywebview`, or `pip install -r requirements-optional.txt`),
-that's a normal native app window — resizable, with its own
-minimize/maximize/close buttons — just not a full browser tab (no
-address bar, no tabs), the same idea as the sibling
+that window is a native, resizable OS window — the same launch
+experience as the sibling
 [qlc-plus-swiss-knife-tool-script](https://github.com/giopas/qlc-plus-swiss-knife-tool-script)
-project's window. A frameless (no-titlebar) version was tried first and
-reverted: testing found it loses native resize-by-edge and maximize on
-macOS, with nothing `pywebview` exposes to reliably bring either back —
-a titlebar's own controls turned out to be the right fix, not more
-code. Without `pywebview`, `webserver.py` falls straight back to
-opening your default browser tab and prints the install command so you
-know the option exists; either way it's the same page underneath.
+project. Without it, `webserver.py` falls straight back to opening
+your default browser tab; either way it's the same page underneath.
 `--browser` forces the browser-tab path even with `pywebview`
 installed; `--no-open` skips opening anything (useful when you're only
 serving other devices on the network and don't want a window on the
 host machine too).
 
-The front end also has a **"⏻ Save & Close"** button (top right) as a
-convenience alongside the window's own close button — it saves the
-song currently open, then calls `POST /api/quit`, which destroys the
-native window (or, in a browser tab, stops the server via
-`socketserver`'s own thread-safe `shutdown()` — not a self-sent signal,
-which turned out not to be reliable in every environment).
+### The native window finds its own virtualenv (v0.20)
+
+`pywebview` is usually installed in a project venv, and the system
+`python3` can't see it — so `python3 webserver.py` would silently open a
+browser tab instead. The launcher now probes for a sibling virtualenv
+(`.venv`, `venv`, `env`) whose interpreter can `import webview` and
+re-execs into it (`os.execv` — same PID, same argv, no wrapper script,
+no environment variables to set):
+
+```bash
+python3 -m venv .venv
+.venv/bin/python3 -m pip install -r requirements-optional.txt
+python3 webserver.py          # native window from here on
+```
+
+`SNT_NO_REEXEC=1` disables the probe; `--browser` and `--no-open` skip
+it. The "am I already inside that venv?" test compares `sys.prefix` to
+the venv directory rather than interpreter paths — `.venv/bin/python3`
+is normally a symlink back to the base interpreter that created it, so
+comparing `realpath(sys.executable)` matches in exactly the case the
+re-exec exists to fix. If a venv is found but can't import `webview`,
+that's reported with the underlying error rather than silently falling
+back (`SNT_DEBUG_LAUNCH=1` for the full traceback).
+
+### Where the songs are
+
+`--dir` now defaults to your configured songs folder — initially
+`~/Documents/Song Notation Tool`, *not* a folder inside the checkout.
+See [[Printing and Layout]] for the config file, the one-time migration
+out of the old in-repo `songs/`, and where exports land.
 
 Open the printed URL. The front end (`web/index.html` / `app.js` /
 `style.css`) gives you:
 
-- a song list (every `.sng` in the served directory);
-- a meta form (title, artist, key, time, BPM);
+- a song list (every `.sng` in the served directory), and the songs
+  folder itself with **Reveal** / **Change…** buttons;
+- a meta form (title, artist, key, time, BPM), plus a framed **Print &
+  export** group — Layout, Colour, Size — on its own row;
 - a chart-line editor per section — the same grammar as the desktop
   app's editor bar, with live parsing: type, and the fret/symbol
   preview re-renders; a parse error shows inline without clearing the
   field or the last valid render;
+- a quick-insert palette beside each chart line (rests, repeat
+  barlines, endings, groups, annotations — see [[Chart Line Syntax]]);
+- a per-section **Annotation** field;
+- four render modes per section: Chart, Tab, Both, and **Free** (a plain
+  textarea, kept and exported verbatim);
+- an editable **tab grid** — add measures, type fret numbers into the
+  cells, delete measures;
 - add / reorder / duplicate-as-reference / delete sections;
-- a collapsible "how this works" help strip;
+- a collapsible "how this works" help strip, and a **Notation ⌘** panel
+  documenting every mark;
 - a "Start here" panel (New song / Open example) when nothing's open
   yet;
 - a live Preview pane showing the full TXT export as it will look;
-- TXT and PDF export (downloads via the browser);
-- a "⏻ Save & Close" button that saves the open song and shuts the app
-  down cleanly — a convenience alongside the window's own close button.
+- TXT and PDF export, and **Print…** through the OS print dialog.
+
+The window is an app shell: the toolbar, song list and songs-folder box
+stay put and only the section list scrolls, so Save / Preview / Export
+are reachable from anywhere in a long song.
 
 **Not yet in the browser** (desktop-only for now — see the
-[[Architecture]] page and `ROADMAP.md`): editing a `render:"tab"` /
-`"both"` section's measure grid, and managing the riff library
+[[Architecture]] page and `ROADMAP.md`): managing the riff library
 (create/rename/delete a riff, Promote-to-riff, Duplicate-as-reference
-of a *riff* rather than a section). A tab-grid section still displays;
-it just isn't editable from the browser yet.
+of a *riff* rather than a section). Tab-grid editing arrived in v0.20.
 
 ### API reference
 
@@ -122,21 +150,27 @@ handler — that file is the source of truth. Summary:
 
 | Method | Route | Does |
 |---|---|---|
-| `GET` | `/api/meta` | app version, section types, render modes, instrument→strings map |
+| `GET` | `/api/meta` | app version, section types, render modes, instrument→strings map, section-layout / colour-mode / PDF-scale labels, and the songs + export folders |
 | `GET` | `/api/songs` | list `.sng` files in the served directory |
 | `GET` | `/api/songs/<name>` | load one song (migrated to the current schema), sections annotated with a transient `chart_line` |
 | `PUT` | `/api/songs/<name>` | save a doc (creates the file if it doesn't exist) |
 | `DELETE` | `/api/songs/<name>` | delete a `.sng` file |
 | `POST` | `/api/songs` | create a new song — body `{name?, title, artist, key, time, bpm}` |
 | `POST` | `/api/songs/example` | create/open the built-in example song |
-| `POST` | `/api/parse` | parse one chart line — body `{line}` → items, unparsed line, rendered fret/symbol rows, or `{ok: false, error}` |
+| `POST` | `/api/parse` | parse one chart line — body `{line, doc?}` → items, unparsed line, rendered fret/symbol rows, or `{ok: false, error}`. With `doc` as context, references are canonicalised to ids, spelled back by name, and expanded for the rendered rows |
 | `POST` | `/api/render` | render an in-memory (possibly unsaved) doc to TXT lines — body `{doc, instruments?}` |
 | `GET` | `/api/songs/<name>/export.txt` \| `.pdf` | export a *saved* song (PDF takes `?orient=portrait\|landscape`) |
 | `POST` | `/api/export.txt` \| `/api/export.pdf` | export an in-editor doc that may not be saved yet — body `{doc}` (PDF also takes `orient`) |
-| `POST` | `/api/quit` | save nothing itself (the front end's Save & Close button saves first) — shuts the app down: destroys the native window in webview mode, otherwise stops the HTTP server |
 
 All bodies and responses are JSON except the two export routes, which
 return the file bytes directly with a `Content-Disposition` header.
+
+In the native window the front end also reaches Python directly through
+pywebview's `window.pywebview.api` bridge, for the things a web page
+can't do: `export_document` (OS save panel), `print_document` (OS print
+dialog), `choose_songs_folder`, `reveal`, and `open_url`. In a browser
+tab that bridge doesn't exist and the front end falls back to downloads,
+a new tab, and an explanatory hint.
 
 ### A note on exposing it beyond `localhost`
 
